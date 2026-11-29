@@ -152,9 +152,9 @@ tr:last-child td{border-bottom:0}
 /* Fenêtre du message d'invitation décorée avec cadre-invitation.png */
 .invite-message-frame{
   width:min(400px, 100%);
-  min-height:450px;
-  margin:18px auto;
-  padding:68px 52px;
+  min-height:430px;
+  margin:16px auto;
+  padding:38px 46px 56px;
   border-radius:14px;
   border:2px solid var(--gold2);
   background-color:#e9f2f8;
@@ -166,32 +166,32 @@ tr:last-child td{border-bottom:0}
   background-repeat:no-repeat;
   box-shadow:0 14px 32px rgba(41, 37, 31, 0.12);
   display:flex;
-  align-items:center;
+  align-items:flex-start;
   justify-content:center;
   text-align:center;
 }
 .invite-copy{
   margin:0 auto;
-  max-width:225px;
+  max-width:175px;
   width:100%;
   color:#26211b;
-  line-height:1.68;
+  line-height:1.62;
   font-family:"Playfair Display", Georgia, serif;
   font-style:italic;
   font-weight:400;
-  font-size:clamp(14px, 3.3vw, 16px);
+  font-size:clamp(12.5px, 2.9vw, 14px);
   text-align:center;
   text-shadow:0 1px 8px rgba(255, 253, 249, 0.95), 0 0 14px rgba(255, 253, 249, 0.85);
 }
 @media(max-width:500px){
   .invite-message-frame{
-    min-height:410px;
-    padding:56px 40px;
+    min-height:390px;
+    padding:30px 36px 48px;
   }
   .invite-copy{
-    max-width:195px;
-    font-size:13.5px;
-    line-height:1.62;
+    max-width:152px;
+    font-size:12px;
+    line-height:1.58;
   }
 }
 .invite-rule{width:70px;height:1px;background:var(--gold2);margin:18px auto}
