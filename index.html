@@ -149,30 +149,38 @@ tr:last-child td{border-bottom:0}
   color:var(--gold);
   padding:0 2px;
 }
-/* Message d'invitation romantique, lisible, encadré avec le décor personnalisé */
+/* Fenêtre du message d'invitation décorée avec cadre-invitation.png et fleurs des coins */
 .invite-message-frame{
-  max-width:440px;
-  margin:14px auto;
-  padding:16px 18px;
-  border-radius:10px;
-  border:1px solid var(--gold2);
-  background-color:#fffdf9;
+  width:min(440px, 100%);
+  min-height:430px;
+  margin:18px auto;
+  padding:58px 34px;
+  border-radius:14px;
+  border:2px solid var(--gold2);
+  background-color:#e9f2f8;
   background-image:
-    linear-gradient(rgba(255, 253, 249, 0.82), rgba(255, 253, 249, 0.86)),
+    radial-gradient(circle at center, rgba(255, 253, 249, 0.58) 0%, rgba(255, 253, 249, 0.14) 68%, rgba(255, 253, 249, 0.0) 100%),
     url('./cadre-invitation.png');
-  background-size:cover;
+  background-size:100% 100%;
   background-position:center;
-  box-shadow:0 8px 24px rgba(74, 56, 32, 0.08);
+  background-repeat:no-repeat;
+  box-shadow:0 14px 32px rgba(41, 37, 31, 0.12);
+  display:flex;
+  align-items:center;
+  justify-content:center;
   text-align:center;
 }
 .invite-copy{
   margin:0 auto;
-  color:#2d2720;
-  line-height:1.8;
-  font-family:"Playfair Display",serif;
+  max-width:310px;
+  color:#26211b;
+  line-height:1.75;
+  font-family:"Playfair Display", Georgia, serif;
   font-style:italic;
-  font-size:15.5px;
+  font-weight:400;
+  font-size:clamp(15.5px, 3.8vw, 18px);
   text-align:center;
+  text-shadow:0 1px 8px rgba(255, 253, 249, 0.95), 0 0 14px rgba(255, 253, 249, 0.85);
 }
 .invite-rule{width:70px;height:1px;background:var(--gold2);margin:18px auto}
 /* Décoration uniforme et centrage systématique de toutes les zones de texte */
@@ -432,7 +440,7 @@ const translations = {
     rsvp: 'Confirmer ma présence',
     declineRsvp: 'Je ne pourrai pas venir',
     map: 'Voir l’itinéraire sur Google Maps ↗',
-    welcomeText: 'C’est avec une immense joie et une tendre émotion que nous vous convions à célébrer notre amour et à partager ce jour béni de notre union.',
+    welcomeText: 'C’est avec une immense joie et une profonde gratitude envers Dieu que nous avons le plaisir de vous annoncer notre union. Nous serions honorés de vous compter parmi ceux qui partageront avec nous ce moment précieux de notre histoire.',
     invited: 'Vous êtes cordialement invités',
     places: 'Places réservées',
     yourTable: 'Votre table',
@@ -519,7 +527,7 @@ const translations = {
     rsvp: 'Confirm attendance',
     declineRsvp: 'Unable to attend',
     map: 'Get directions on Google Maps ↗',
-    welcomeText: 'With joyful hearts and tender gratitude, we lovingly invite you to celebrate our union and share this precious day with us.',
+    welcomeText: 'With joyful hearts and deep gratitude to God, we joyfully announce our union and would be honored to share this precious moment of our story with you.',
     invited: 'You are warmly invited',
     places: 'Reserved seats',
     yourTable: 'Your table',
@@ -575,7 +583,7 @@ function initial() {
         dressCode: '',
         program: '',
         websiteNote: '',
-        message: 'C’est avec une immense joie et une tendre émotion que nous vous convions à célébrer notre amour et à partager ce jour béni de notre union.',
+        message: 'C’est avec une immense joie et une profonde gratitude envers Dieu que nous avons le plaisir de vous annoncer notre union. Nous serions honorés de vous compter parmi ceux qui partageront avec nous ce moment précieux de notre histoire.',
         protocols: [
           { id: 'p1', name: 'Équipe Accueil Principal', phone: '+243', zone: 'accueil_qr', active: true },
           { id: 'p2', name: 'Équipe Placement Salle', phone: '+243', zone: 'placement_tables', active: true }
