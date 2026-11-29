@@ -226,6 +226,41 @@ tr:last-child td{border-bottom:0}
 .invite-text-box p:last-child{margin-bottom:0}
 .invite-text-box a{color:var(--gold);font-weight:700;text-decoration:none}
 
+.contact-numbers-list{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  margin-top:10px;
+}
+.contact-number-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  flex-wrap:wrap;
+  padding:9px 12px;
+  border:1px solid #eadcc3;
+  border-radius:8px;
+  background:#fffdf9;
+}
+.contact-number-val{
+  font-weight:700;
+  font-size:14px;
+  color:#29251f;
+}
+.contact-number-actions{
+  display:flex;
+  gap:8px;
+  align-items:center;
+}
+.contact-number-actions a{
+  font-size:12px;
+  padding:5px 9px;
+  border-radius:6px;
+  border:1px solid var(--gold2);
+  background:#fbf7ef;
+}
+
 .wish-sent-banner{
   margin:0 auto 12px;
   padding:8px 12px;
@@ -509,7 +544,12 @@ const translations = {
     wishAlreadySentBadge: '☑ Message déjà envoyé aux mariés',
     wishSent: 'Merci pour vos félicitations !',
     noWishes: 'Aucun message de félicitations pour le moment.',
-    exportCsv: 'Exporter la liste (CSV)'
+    exportCsv: 'Exporter la liste (CSV)',
+    contactsTitle: 'Contacts de l’organisation',
+    contact1Label: 'Contact organisateur 1',
+    contact2Label: 'Contact organisateur 2',
+    callAction: 'Appeler',
+    waAction: 'WhatsApp'
   },
   en: {
     overview: 'Overview',
@@ -601,7 +641,12 @@ const translations = {
     wishAlreadySentBadge: '☑ Message already sent to the couple',
     wishSent: 'Thank you for your wishes!',
     noWishes: 'No guestbook messages yet.',
-    exportCsv: 'Export list (CSV)'
+    exportCsv: 'Export list (CSV)',
+    contactsTitle: 'Organizer Contacts',
+    contact1Label: 'Organizer Contact 1',
+    contact2Label: 'Organizer Contact 2',
+    callAction: 'Call',
+    waAction: 'WhatsApp'
   }
 };
 
@@ -723,6 +768,43 @@ function normalizeWhatsAppPhone(rawPhone, defaultCountryCode = '243') {
     return defaultCountryCode + digits;
   }
   return digits;
+}
+
+function normalizeTelHref(rawPhone) {
+  const cleaned = String(rawPhone || '').trim().replace(/[^\d+]/g, '');
+  return cleaned ? `tel:${cleaned}` : '';
+}
+
+function renderOrganizerContactsBox(w) {
+  const c1 = String(w.contactPhone1 || '').trim();
+  const c2 = String(w.contactPhone2 || '').trim();
+  const entries = [
+    c1 ? { label: t('contact1Label'), raw: c1 } : null,
+    c2 ? { label: t('contact2Label'), raw: c2 } : null
+  ].filter(Boolean);
+
+  if (!entries.length) return '';
+
+  const rowsHtml = entries.map(item => {
+    const telHref = normalizeTelHref(item.raw);
+    const waDigits = normalizeWhatsAppPhone(item.raw);
+    const waHref = waDigits ? `https://wa.me/${waDigits}` : '';
+    return `<div class="contact-number-row">
+      <div style="text-align:left">
+        <div class="small" style="text-align:left">${esc(item.label)}</div>
+        <div class="contact-number-val">${esc(item.raw)}</div>
+      </div>
+      <div class="contact-number-actions">
+        ${telHref ? `<a href="${esc(telHref)}">☎ ${t('callAction')}</a>` : ''}
+        ${waHref ? `<a href="${esc(waHref)}" target="_blank" rel="noopener">◉ ${t('waAction')}</a>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+
+  return `<div class="invite-text-box">
+    <h3>${t('contactsTitle')}</h3>
+    <div class="contact-numbers-list">${rowsHtml}</div>
+  </div>`;
 }
 
 function buildGuestInviteUrl(wid, token) {
@@ -874,6 +956,8 @@ function initial() {
         couple: 'Theuriet & Naomi',
         date: '',
         venue: 'Lubumbashi, RDC',
+        contactPhone1: '',
+        contactPhone2: '',
         story: '',
         photo: '',
         ceremony: '',
@@ -918,6 +1002,8 @@ try {
 }
 
 (db.weddings || []).forEach(w => {
+  w.contactPhone1 = w.contactPhone1 || '';
+  w.contactPhone2 = w.contactPhone2 || '';
   w.story = w.story || '';
   w.photo = w.photo || '';
   w.ceremony = w.ceremony || '';
@@ -1257,6 +1343,8 @@ async function pullAllWeddingsFromSupabase(silent = true) {
           venue: wData.venue || '',
           reception: wData.reception || wData.venue || '',
           ceremony: wData.ceremony || '',
+          contactPhone1: wData.contact_phone_1 || '',
+          contactPhone2: wData.contact_phone_2 || '',
           message: wData.message || '',
           story: wData.story || '',
           photo: wData.photo || '',
@@ -1282,6 +1370,8 @@ async function pullAllWeddingsFromSupabase(silent = true) {
         if (wData.venue !== null) localW.venue = wData.venue || '';
         if (wData.ceremony !== null) localW.ceremony = wData.ceremony || '';
         if (wData.reception !== null) localW.reception = wData.reception || '';
+        if (wData.contact_phone_1 !== undefined && wData.contact_phone_1 !== null) localW.contactPhone1 = wData.contact_phone_1;
+        if (wData.contact_phone_2 !== undefined && wData.contact_phone_2 !== null) localW.contactPhone2 = wData.contact_phone_2;
         if (wData.message !== null) localW.message = wData.message || localW.message;
         if (wData.story !== null) localW.story = wData.story || '';
         if (wData.photo) localW.photo = wData.photo;
@@ -1394,6 +1484,8 @@ async function syncDirectTablesToSupabase(targetWeddingId, targetToken) {
           venue: w.venue || null,
           ceremony: w.ceremony || null,
           reception: w.reception || null,
+          contact_phone_1: w.contactPhone1 || null,
+          contact_phone_2: w.contactPhone2 || null,
           message: w.message || null,
           story: w.story || null,
           photo: (w.photo && w.photo.startsWith('http')) ? w.photo : null,
@@ -2099,8 +2191,10 @@ function settingsPage() {
     </section>
 
     <section class="panel">
-      <div class="panel-head"><div><h3>2. Lieux, Google Maps et coordonnées GPS</h3><div class="section-note">Indiquez les adresses, un lien Google Maps ou les coordonnées GPS exactes.</div></div></div>
+      <div class="panel-head"><div><h3>2. Lieux, contacts d’organisation, Google Maps et GPS</h3><div class="section-note">Ajoutez les deux numéros de contact de l’organisation ainsi que les lieux et accès carte.</div></div></div>
       <div class="editor-grid">
+        <div class="field"><label>Numéro de contact organisateur 1</label><input id="ed-contact-1" type="tel" value="${esc(w.contactPhone1 || '')}" placeholder="+243 …"></div>
+        <div class="field"><label>Numéro de contact organisateur 2</label><input id="ed-contact-2" type="tel" value="${esc(w.contactPhone2 || '')}" placeholder="+243 …"></div>
         <div class="field"><label>Lieu de la cérémonie</label><input id="ed-ceremony" value="${esc(w.ceremony || '')}" placeholder="Église / salle et adresse"></div>
         <div class="field"><label>Lieu de la réception</label><input id="ed-reception" value="${esc(w.reception || w.venue || '')}" placeholder="Salle de réception et adresse"></div>
         <div class="field"><label>Latitude GPS (facultatif)</label><input id="ed-lat" value="${esc(w.gpsLat || '')}" placeholder="Ex. -11.6647"></div>
@@ -2276,6 +2370,8 @@ async function saveWeddingDetails() {
 
   w.couple = $('#ed-couple').value.trim() || w.couple;
   w.date = $('#ed-date').value;
+  w.contactPhone1 = $('#ed-contact-1').value.trim();
+  w.contactPhone2 = $('#ed-contact-2').value.trim();
   w.story = $('#ed-story').value.trim();
   w.message = $('#ed-message').value.trim();
   w.ceremony = $('#ed-ceremony').value.trim();
@@ -2824,6 +2920,8 @@ function openWeddingModal() {
       <div class="field full"><label>${t('couple')}</label><input id="f-couple" placeholder="Ex. Theuriet & Naomi"></div>
       <div class="field"><label>${t('date')}</label><input id="f-date" type="date"></div>
       <div class="field"><label>${t('venue')}</label><input id="f-venue" placeholder="Lubumbashi, RDC"></div>
+      <div class="field"><label>${t('contact1Label')}</label><input id="f-contact-1" type="tel" placeholder="+243 …"></div>
+      <div class="field"><label>${t('contact2Label')}</label><input id="f-contact-2" type="tel" placeholder="+243 …"></div>
     </div>
     <p class="notice">Le compte à rebours reste désactivé tant que la date n’est pas définie.</p>
   `, 'saveWedding()');
@@ -2844,6 +2942,8 @@ function saveWedding() {
     date: $('#f-date').value,
     venue,
     reception: venue,
+    contactPhone1: ($('#f-contact-1')?.value || '').trim(),
+    contactPhone2: ($('#f-contact-2')?.value || '').trim(),
     story: '',
     photo: '',
     ceremony: '',
@@ -3119,6 +3219,8 @@ async function fetchSupabaseInvite(wid, token) {
         venue: wData.venue || '',
         reception: wData.reception || wData.venue || '',
         ceremony: wData.ceremony || '',
+        contactPhone1: wData.contact_phone_1 || '',
+        contactPhone2: wData.contact_phone_2 || '',
         message: wData.message || '',
         story: wData.story || '',
         photo: wData.photo || '',
@@ -3169,6 +3271,8 @@ async function renderInvite(wid, token, isTranslationRedraw = false) {
           w.venue = cloudHit.wedding.venue || w.venue;
           w.ceremony = cloudHit.wedding.ceremony || w.ceremony;
           w.reception = cloudHit.wedding.reception || w.reception;
+          w.contactPhone1 = cloudHit.wedding.contactPhone1 || w.contactPhone1;
+          w.contactPhone2 = cloudHit.wedding.contactPhone2 || w.contactPhone2;
           w.message = cloudHit.wedding.message || w.message;
           w.story = cloudHit.wedding.story || w.story;
           if (cloudHit.wedding.photo) w.photo = cloudHit.wedding.photo;
@@ -3290,6 +3394,8 @@ async function renderInvite(wid, token, isTranslationRedraw = false) {
         ${displayNote ? `<p>${esc(displayNote)}</p>` : ''}
         ${mapHref ? `<p><a href="${esc(mapHref)}" target="_blank" rel="noopener">${t('map')}</a></p>` : ''}
       </div>` : ''}
+
+      ${renderOrganizerContactsBox(w)}
 
       ${audioSrc ? `<div class="music-player"><div class="small">♫ ${db.lang === 'en' ? 'Our Song' : 'Notre musique'} ${w.musicName ? '— ' + esc(w.musicName) : ''}</div><audio controls preload="metadata" src="${esc(audioSrc)}"></audio></div>` : ''}
 
