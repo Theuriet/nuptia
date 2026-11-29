@@ -149,17 +149,17 @@ tr:last-child td{border-bottom:0}
   color:var(--gold);
   padding:0 2px;
 }
-/* Fenêtre du message d'invitation décorée avec cadre-invitation.png et fleurs des coins */
+/* Fenêtre du message d'invitation décorée avec cadre-invitation.png */
 .invite-message-frame{
-  width:min(440px, 100%);
-  min-height:430px;
+  width:min(400px, 100%);
+  min-height:450px;
   margin:18px auto;
-  padding:58px 34px;
+  padding:68px 52px;
   border-radius:14px;
   border:2px solid var(--gold2);
   background-color:#e9f2f8;
   background-image:
-    radial-gradient(circle at center, rgba(255, 253, 249, 0.58) 0%, rgba(255, 253, 249, 0.14) 68%, rgba(255, 253, 249, 0.0) 100%),
+    radial-gradient(circle at center, rgba(255, 253, 249, 0.72) 0%, rgba(255, 253, 249, 0.22) 66%, rgba(255, 253, 249, 0.0) 100%),
     url('./cadre-invitation.png');
   background-size:100% 100%;
   background-position:center;
@@ -172,15 +172,27 @@ tr:last-child td{border-bottom:0}
 }
 .invite-copy{
   margin:0 auto;
-  max-width:310px;
+  max-width:225px;
+  width:100%;
   color:#26211b;
-  line-height:1.75;
+  line-height:1.68;
   font-family:"Playfair Display", Georgia, serif;
   font-style:italic;
   font-weight:400;
-  font-size:clamp(15.5px, 3.8vw, 18px);
+  font-size:clamp(14px, 3.3vw, 16px);
   text-align:center;
   text-shadow:0 1px 8px rgba(255, 253, 249, 0.95), 0 0 14px rgba(255, 253, 249, 0.85);
+}
+@media(max-width:500px){
+  .invite-message-frame{
+    min-height:410px;
+    padding:56px 40px;
+  }
+  .invite-copy{
+    max-width:195px;
+    font-size:13.5px;
+    line-height:1.62;
+  }
 }
 .invite-rule{width:70px;height:1px;background:var(--gold2);margin:18px auto}
 /* Décoration uniforme et centrage systématique de toutes les zones de texte */
