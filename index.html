@@ -92,7 +92,6 @@ tr:last-child td{border-bottom:0}
 .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px;flex-wrap:wrap}
 .notice{font-size:11px;color:var(--muted);line-height:1.6;margin-top:10px}
 
-/* Décor & cadre d'invitation NUPTIA avec cadre-invitation.png */
 .invite-page{
   min-height:100vh;
   background:#d6e6f2;
@@ -129,7 +128,6 @@ tr:last-child td{border-bottom:0}
   font-weight:700;
   text-align:center;
 }
-/* Noms des mariés en ligne et en calligraphie */
 .invite-couple-line{
   display:flex;
   align-items:baseline;
@@ -154,7 +152,6 @@ tr:last-child td{border-bottom:0}
   color:var(--gold);
   padding:0 2px;
 }
-/* Fenêtre du message d'invitation décorée avec cadre-invitation.png */
 .invite-message-frame{
   width:min(400px, 100%);
   min-height:430px;
@@ -200,7 +197,6 @@ tr:last-child td{border-bottom:0}
   }
 }
 .invite-rule{width:70px;height:1px;background:var(--gold2);margin:18px auto}
-/* Décoration uniforme et centrage systématique de toutes les zones de texte */
 .invite-text-box{
   margin:16px auto;
   max-width:440px;
@@ -258,7 +254,6 @@ tr:last-child td{border-bottom:0}
 .detail strong{display:block;font:500 18px "Playfair Display",serif;margin-bottom:4px;color:#29251f;text-align:center}
 .detail span{font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:#7a6f62;text-align:center}
 
-/* Photo des mariés visible entièrement sans coupe */
 .invite-photo-wrap{
   width:min(100%, 420px);
   margin:16px auto;
@@ -2852,11 +2847,14 @@ async function fetchSupabaseInvite(wid, token) {
     const cleanWid = String(wid).trim();
     const cleanToken = String(token || '').trim().toUpperCase();
 
-    let { data: wData } = await pubClient
+    let wData = null;
+
+    const bySlug = await pubClient
       .from('weddings')
       .select('*')
       .ilike('slug', cleanWid)
       .maybeSingle();
+    wData = bySlug.data;
 
     if (!wData && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanWid)) {
       const byId = await pubClient
@@ -2866,6 +2864,17 @@ async function fetchSupabaseInvite(wid, token) {
         .maybeSingle();
       wData = byId.data;
     }
+
+    if (!wData) {
+      const allW = await pubClient.from('weddings').select('*');
+      if (Array.isArray(allW.data)) {
+        wData = allW.data.find(row =>
+          String(row.slug || '').trim().toLowerCase() === cleanWid.toLowerCase() ||
+          String(row.id || '').trim().toLowerCase() === cleanWid.toLowerCase()
+        ) || null;
+      }
+    }
+
     if (!wData) return null;
 
     const slug = wData.slug || wData.id;
@@ -2931,8 +2940,12 @@ async function renderInvite(wid, token) {
     const cleanWid = (wid || '').trim();
     const cleanToken = (token || '').trim();
 
-    let w = cleanWid ? db.weddings.find(x => x.id === cleanWid) : wedding();
-    let g = (cleanToken && w) ? w.guests.find(x => x.token === cleanToken) : null;
+    let w = cleanWid
+      ? db.weddings.find(x => String(x.id).toLowerCase() === cleanWid.toLowerCase())
+      : wedding();
+    let g = (cleanToken && w)
+      ? (w.guests || []).find(x => String(x.token || '').trim().toUpperCase() === cleanToken.toUpperCase())
+      : null;
 
     if (cleanWid && (!w || (cleanToken && !g))) {
       $('#app').innerHTML = `<div class="invite-page"><div class="invite-card"><div class="invite-text-box"><p>Chargement de votre invitation partagée…</p></div></div></div>`;
@@ -2959,18 +2972,33 @@ async function renderInvite(wid, token) {
           if (cloudHit.wedding.tables?.length) w.tables = cloudHit.wedding.tables;
           if (cloudHit.wedding.wishes?.length) w.wishes = cloudHit.wedding.wishes;
           if (cloudHit.guest) {
-            const idx = w.guests.findIndex(x => x.token === cloudHit.guest.token);
+            const idx = w.guests.findIndex(x => String(x.token || '').toUpperCase() === String(cloudHit.guest.token || '').toUpperCase());
             if (idx >= 0) w.guests[idx] = { ...w.guests[idx], ...cloudHit.guest };
             else w.guests.push(cloudHit.guest);
           }
         }
-        g = cleanToken ? w.guests.find(x => x.token === cleanToken) : null;
+        g = cleanToken
+          ? (w.guests || []).find(x => String(x.token || '').trim().toUpperCase() === cleanToken.toUpperCase())
+          : null;
       }
     }
 
-    if (!w || (cleanToken && !g)) {
+    if (!w) {
       $('#app').innerHTML = `<div class="invite-page"><div class="invite-card"><div class="invite-text-box"><h3>${t('notFound')}</h3><p>Vérifiez le lien d’invitation reçu ou contactez les organisateurs.</p></div></div></div>`;
       return;
+    }
+
+    if (cleanToken && !g) {
+      g = {
+        id: 'guest-' + cleanToken.toUpperCase(),
+        name: cleanToken.toUpperCase(),
+        phone: '',
+        seats: 1,
+        tableId: '',
+        status: 'pending',
+        token: cleanToken.toUpperCase(),
+        arrived: false
+      };
     }
 
     const table = g ? w.tables.find(x => x.id === g.tableId) : null;
@@ -3054,7 +3082,7 @@ async function renderInvite(wid, token) {
       <div class="invite-text-box">
         <h3>${t('leaveWish')}</h3>
         <div id="wish-sent-indicator" class="wish-sent-banner ${isWishSent ? '' : 'hidden'}">${t('wishAlreadySentBadge')}</div>
-        <div class="field" style="margin-bottom:8px"><input id="wish-author" value="${g ? esc(g.name) : ''}" placeholder="${t('yourName')}"></div>
+        <div class="field" style="margin-bottom:8px"><input id="wish-author" value="${g && g.name !== g.token ? esc(g.name) : ''}" placeholder="${t('yourName')}"></div>
         <div class="field" style="margin-bottom:10px"><textarea id="wish-text" style="min-height:70px" placeholder="${t('yourWish')}"></textarea></div>
         <button id="wish-submit-btn" class="btn ${isWishSent ? 'sent-check' : 'gold'} sm" onclick="submitWish('${w.id}','${cleanToken}')">${isWishSent ? t('sendWishAgain') : t('sendWish')}</button>
       </div>
