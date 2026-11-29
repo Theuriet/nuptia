@@ -13,11 +13,12 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-:root{--ink:#29251f;--muted:#81796f;--gold:#a9864d;--gold2:#d7bd8d;--cream:#f7f3ec;--paper:#fffdf9;--line:#e9e1d5;--green:#55745f;--red:#a75e54;--shadow:0 14px 40px #4a38200d}
+:root{--ink:#29251f;--muted:#81796f;--gold:#a9864d;--gold2:#d7bd8d;--cream:#f7f3ec;--paper:#fffdf9;--line:#e9e1d5;--green:#4e7a5c;--orange:#d97724;--red:#a75e54;--shadow:0 14px 40px #4a38200d}
 *{box-sizing:border-box}
 body{margin:0;background:var(--cream);color:var(--ink);font-family:"DM Sans",sans-serif}
 button,input,select,textarea{font:inherit}
 button{cursor:pointer}
+button:disabled{cursor:not-allowed;opacity:0.55}
 .serif{font-family:"Playfair Display",serif}
 .app{min-height:100vh}
 .topbar{height:76px;padding:0 clamp(18px,5vw,64px);display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);background:#fffdf9eF;position:sticky;top:0;z-index:5;backdrop-filter:blur(12px)}
@@ -27,11 +28,14 @@ button{cursor:pointer}
 .brand-sub{font-size:9px;color:var(--muted);letter-spacing:1.8px;text-transform:uppercase}
 .top-actions{display:flex;gap:8px;align-items:center}
 .btn{border:1px solid var(--line);background:white;color:var(--ink);padding:10px 15px;border-radius:7px;font-weight:600;font-size:13px;transition:all .15s}
-.btn:hover{border-color:var(--gold)}
+.btn:hover:not(:disabled){border-color:var(--gold)}
 .btn.primary{background:var(--ink);color:white;border-color:var(--ink)}
 .btn.gold{background:var(--gold);color:white;border-color:var(--gold)}
+.btn.rsvp-yes{background:var(--green);color:white;border-color:var(--green)}
+.btn.rsvp-no{background:var(--orange);color:white;border-color:var(--orange)}
+.btn.rsvp-picked{box-shadow:0 0 0 3px rgba(41,37,31,0.18);opacity:1!important}
 .btn.danger{background:#fff5f4;color:var(--red);border-color:#e6c4bf}
-.btn.danger:hover{background:var(--red);color:white;border-color:var(--red)}
+.btn.danger:hover:not(:disabled){background:var(--red);color:white;border-color:var(--red)}
 .btn.ghost{background:transparent}
 .btn.sm{padding:7px 11px;font-size:12px}
 .btn.online-pill{background:#eaf1eb;border-color:#b7d1bc;color:var(--green)}
@@ -72,7 +76,7 @@ td{padding:13px 10px;border-bottom:1px solid #f0ebe3}
 tr:last-child td{border-bottom:0}
 .pill{display:inline-block;padding:5px 9px;border-radius:30px;background:#f1eadf;color:#796341;font-size:10px;font-weight:700}
 .pill.ok{background:#eaf1eb;color:var(--green)}
-.pill.no{background:#f7eae7;color:var(--red)}
+.pill.no{background:#fcefe4;color:var(--orange)}
 .form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .field label{display:block;font-size:11px;color:#766e63;margin-bottom:7px;font-weight:600}
 .field input,.field select,.field textarea{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:6px;background:#fffdf9;color:var(--ink);outline:none}
@@ -273,6 +277,13 @@ tr:last-child td{border-bottom:0}
   text-align:center;
 }
 .guest-box strong{font:500 21px "Playfair Display",serif;display:block;text-align:center}
+.guest-meta-line strong{
+  display:inline;
+  font-family:"DM Sans",sans-serif;
+  font-size:inherit;
+  font-weight:700;
+  color:#29251f;
+}
 .qr{
   display:inline-flex;
   justify-content:center;
@@ -354,6 +365,7 @@ tr:last-child td{border-bottom:0}
 <script>
 const $ = s => document.querySelector(s);
 const storeKey = 'nuptia_v3_store';
+const rsvpLockKey = 'nuptia_rsvp_locked_v1';
 const cloudCfgKey = 'nuptia_supabase_cfg_v2';
 const MEDIA_BUCKET = 'nuptia-media';
 
@@ -450,7 +462,9 @@ const translations = {
     public: 'Invitation publique',
     back: 'Retour au tableau de bord',
     rsvp: 'Confirmer ma présence',
+    rsvpChecked: '✓ Présence confirmée',
     declineRsvp: 'Je ne pourrai pas venir',
+    declineChecked: '✓ Absence enregistrée',
     map: 'Voir l’itinéraire sur Google Maps ↗',
     welcomeText: 'C’est avec une immense joie et une profonde gratitude envers Dieu que nous avons le plaisir de vous annoncer notre union. Nous serions honorés de vous compter parmi ceux qui partageront avec nous ce moment précieux de notre histoire.',
     invited: 'Vous êtes cordialement invités',
@@ -537,7 +551,9 @@ const translations = {
     public: 'Public invitation',
     back: 'Back to dashboard',
     rsvp: 'Confirm attendance',
+    rsvpChecked: '✓ Attendance confirmed',
     declineRsvp: 'Unable to attend',
+    declineChecked: '✓ Absence recorded',
     map: 'Get directions on Google Maps ↗',
     welcomeText: 'With joyful hearts and deep gratitude to God, we joyfully announce our union and would be honored to share this precious moment of our story with you.',
     invited: 'You are warmly invited',
@@ -570,6 +586,30 @@ const translations = {
     exportCsv: 'Export list (CSV)'
   }
 };
+
+function getRsvpLocks() {
+  try {
+    return JSON.parse(localStorage.getItem(rsvpLockKey) || '{}') || {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function setRsvpLock(wid, token, status) {
+  try {
+    const locks = getRsvpLocks();
+    locks[`${wid}::${String(token).toUpperCase()}`] = status;
+    localStorage.setItem(rsvpLockKey, JSON.stringify(locks));
+  } catch (e) {}
+}
+
+function getLockedRsvpStatus(wid, token, guestStatus) {
+  const locks = getRsvpLocks();
+  const localChoice = locks[`${wid}::${String(token).toUpperCase()}`];
+  if (localChoice === 'confirmed' || localChoice === 'declined') return localChoice;
+  if (guestStatus === 'confirmed' || guestStatus === 'declined') return guestStatus;
+  return 'pending';
+}
 
 function initial() {
   return {
@@ -606,7 +646,7 @@ function initial() {
           { id: 't3', name: 'Table 03 — Amis', capacity: 10 }
         ],
         guests: [
-          { id: 'g1', name: 'Jean & Marie', phone: '+243', seats: 2, tableId: 't1', status: 'confirmed', token: 'NUP-2027-0085', arrived: false },
+          { id: 'g1', name: 'Jean & Marie', phone: '+243', seats: 2, tableId: 't1', status: 'pending', token: 'NUP-2027-0085', arrived: false },
           { id: 'g2', name: 'Famille Kasongo', phone: '+243', seats: 4, tableId: 't2', status: 'pending', token: 'NUP-2027-0086', arrived: false }
         ],
         wishes: []
@@ -2342,7 +2382,7 @@ function statsPage() {
         <div class="small" style="text-align:left">En attente (${pending.length})</div>
         <div class="bar-bg"><div class="bar-fill" style="width:${totalInvites ? (pending.length / totalInvites) * 100 : 0}%;background:var(--gold)"></div></div>
         <div class="small" style="text-align:left">Déclinés (${declined.length})</div>
-        <div class="bar-bg"><div class="bar-fill" style="width:${totalInvites ? (declined.length / totalInvites) * 100 : 0}%;background:var(--red)"></div></div>
+        <div class="bar-bg"><div class="bar-fill" style="width:${totalInvites ? (declined.length / totalInvites) * 100 : 0}%;background:var(--orange)"></div></div>
       </div>
     </section>
   `);
@@ -2888,6 +2928,9 @@ async function renderInvite(wid, token) {
     const partnerA = (coupleParts[0] || w.couple || '').trim();
     const partnerB = (coupleParts[1] || '').trim();
 
+    const effectiveRsvp = g ? getLockedRsvpStatus(w.id, g.token, g.status) : 'pending';
+    const isRsvpLocked = effectiveRsvp === 'confirmed' || effectiveRsvp === 'declined';
+
     $('#app').innerHTML = `<div class="invite-page"><article class="invite-card">
       <div class="invite-kicker">✧ NUPTIA · ${t('invited')} ✧</div>
       <div class="invite-couple-line">
@@ -2933,13 +2976,23 @@ async function renderInvite(wid, token) {
       ${g ? `<div class="guest-box">
         <div class="small">${t('invited')}</div>
         <strong>${esc(g.name)}</strong>
-        <p class="small" style="margin:6px 0">${t('places')} : ${g.seats} · ${t('yourTable')} : ${esc(table?.name || t('notAssigned'))}</p>
-        <div style="margin:8px 0"><span class="pill ${g.status === 'confirmed' ? 'ok' : g.status === 'declined' ? 'no' : ''}">${t(g.status)}</span></div>
+        <p class="small guest-meta-line" style="margin:6px 0">${t('places')} : <strong>${Number(g.seats) || 1}</strong> · ${t('yourTable')} : <strong>${esc(table?.name || t('notAssigned'))}</strong></p>
+        <div style="margin:8px 0"><span class="pill ${effectiveRsvp === 'confirmed' ? 'ok' : effectiveRsvp === 'declined' ? 'no' : ''}">${t(effectiveRsvp)}</span></div>
         <div id="qr" class="qr"></div>
         <div class="small">${t('scan')} : ${esc(g.token)}</div>
         <div class="actions" style="justify-content:center;margin-top:14px">
-          <button class="btn primary" onclick="guestRsvp('${w.id}','${g.token}','confirmed')">${t('rsvp')}</button>
-          <button class="btn" onclick="guestRsvp('${w.id}','${g.token}','declined')">${t('declineRsvp')}</button>
+          <button
+            id="rsvp-yes-btn"
+            class="btn rsvp-yes ${effectiveRsvp === 'confirmed' ? 'rsvp-picked' : ''}"
+            ${isRsvpLocked ? 'disabled' : ''}
+            onclick="guestRsvp('${w.id}','${g.token}','confirmed')"
+          >${effectiveRsvp === 'confirmed' ? t('rsvpChecked') : t('rsvp')}</button>
+          <button
+            id="rsvp-no-btn"
+            class="btn rsvp-no ${effectiveRsvp === 'declined' ? 'rsvp-picked' : ''}"
+            ${isRsvpLocked ? 'disabled' : ''}
+            onclick="guestRsvp('${w.id}','${g.token}','declined')"
+          >${effectiveRsvp === 'declined' ? t('declineChecked') : t('declineRsvp')}</button>
         </div>
       </div>` : ''}
 
@@ -2973,11 +3026,35 @@ async function renderInvite(wid, token) {
 }
 
 async function guestRsvp(wid, token, status) {
+  if (status !== 'confirmed' && status !== 'declined') return;
   const w = db.weddings.find(x => x.id === wid);
   const g = w?.guests.find(x => x.token === token);
   if (!g) return;
+
+  const currentLocked = getLockedRsvpStatus(wid, token, g.status);
+  if (currentLocked === 'confirmed' || currentLocked === 'declined') {
+    showToast('Votre réponse a déjà été enregistrée');
+    return;
+  }
+
   g.status = status;
+  setRsvpLock(wid, token, status);
   persist(true);
+
+  const yesBtn = $('#rsvp-yes-btn');
+  const noBtn = $('#rsvp-no-btn');
+  if (yesBtn && noBtn) {
+    yesBtn.disabled = true;
+    noBtn.disabled = true;
+    if (status === 'confirmed') {
+      yesBtn.classList.add('rsvp-picked');
+      yesBtn.textContent = t('rsvpChecked');
+    } else {
+      noBtn.classList.add('rsvp-picked');
+      noBtn.textContent = t('declineChecked');
+    }
+  }
+
   const pubClient = getDirectClient();
   if (pubClient) {
     try {
