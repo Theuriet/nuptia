@@ -376,6 +376,7 @@ const storeKey = 'nuptia_v3_store';
 const rsvpLockKey = 'nuptia_rsvp_locked_v1';
 const wishSentKey = 'nuptia_wish_sent_v1';
 const cloudCfgKey = 'nuptia_supabase_cfg_v2';
+const trCacheKey = 'nuptia_tr_cache_v1';
 const MEDIA_BUCKET = 'nuptia-media';
 
 const PROTOCOL_ZONES = {
@@ -487,6 +488,7 @@ const translations = {
     noTables: 'Aucune table créée.',
     copy: 'Copier le lien',
     share: 'Partager WhatsApp',
+    batchWhatsApp: 'Envoi groupé WhatsApp',
     delete: 'Supprimer',
     deleteWeddingTitle: 'Supprimer cet espace de mariage ?',
     deleteWeddingWarn: 'Cette action supprimera définitivement ce mariage, ses invités, ses tables et ses messages de félicitations.',
@@ -578,6 +580,7 @@ const translations = {
     noTables: 'No tables created.',
     copy: 'Copy link',
     share: 'Share on WhatsApp',
+    batchWhatsApp: 'Batch WhatsApp',
     delete: 'Delete',
     deleteWeddingTitle: 'Delete this wedding space?',
     deleteWeddingWarn: 'This will permanently remove this wedding, its guests, tables, and guestbook wishes.',
@@ -599,6 +602,206 @@ const translations = {
     exportCsv: 'Export list (CSV)'
   }
 };
+
+function getTrCache() {
+  try {
+    return JSON.parse(localStorage.getItem(trCacheKey) || '{}') || {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveTrCache(cache) {
+  try {
+    const keys = Object.keys(cache);
+    if (keys.length > 400) {
+      keys.slice(0, keys.length - 400).forEach(k => delete cache[k]);
+    }
+    localStorage.setItem(trCacheKey, JSON.stringify(cache));
+  } catch (e) {}
+}
+
+function detectTextLang(sampleText) {
+  const s = ' ' + String(sampleText || '').toLowerCase() + ' ';
+  if (/[àâäéèêëîïôöùûüçœæ]/.test(s)) return 'fr';
+  const frScore = (s.match(/\b(le|la|les|un|une|des|et|ou|avec|pour|dans|sur|notre|nos|mariage|cérémonie|réception|soirée|invités|présence|joyeux|joie|grâce|merci)\b/g) || []).length;
+  const enScore = (s.match(/\b(the|and|or|with|for|in|on|our|wedding|ceremony|reception|evening|guests|attendance|joy|grace|thank|you|welcome)\b/g) || []).length;
+  return enScore > frScore ? 'en' : 'fr';
+}
+
+async function translateLineViaApi(line, fromLang, toLang) {
+  const clean = String(line || '').trim();
+  if (!clean || fromLang === toLang) return line;
+  if (/^[NUP0-9\-–—•·:\s/h]+$/i.test(clean)) return line;
+
+  const cache = getTrCache();
+  const key = `${fromLang}->${toLang}::${clean}`;
+  if (cache[key]) return cache[key];
+
+  try {
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=${encodeURIComponent(fromLang + '|' + toLang)}`;
+    const res = await fetch(url);
+    if (!res.ok) return line;
+    const data = await res.json();
+    const translated = data?.responseData?.translatedText;
+    if (!translated || /MYMEMORY WARNING/i.test(translated)) return line;
+    if (translated.toUpperCase() === clean.toUpperCase() && clean.length > 4) return line;
+    cache[key] = translated;
+    saveTrCache(cache);
+    return translated;
+  } catch (e) {
+    return line;
+  }
+}
+
+function getLocalizedTextSync(rawText, targetLang, defaultFrText, defaultEnText) {
+  const text = String(rawText || '');
+  if (!text.trim()) return { text: '', needsAsync: false };
+
+  const norm = text.trim();
+  if (defaultFrText && defaultEnText) {
+    if (norm === defaultFrText.trim() && targetLang === 'en') return { text: defaultEnText, needsAsync: false };
+    if (norm === defaultEnText.trim() && targetLang === 'fr') return { text: defaultFrText, needsAsync: false };
+  }
+
+  const cache = getTrCache();
+  const lines = text.split('\n');
+  let needsAsync = false;
+
+  const mappedLines = lines.map(line => {
+    const trimmed = line.trim();
+    if (!trimmed) return line;
+    const srcLang = detectTextLang(trimmed);
+    if (srcLang === targetLang) return line;
+    const key = `${srcLang}->${targetLang}::${trimmed}`;
+    if (cache[key]) return cache[key];
+    needsAsync = true;
+    return line;
+  });
+
+  return { text: mappedLines.join('\n'), needsAsync };
+}
+
+let activeTranslateToken = 0;
+
+async function refreshInviteTranslations(wid, token, rawFields) {
+  const runId = ++activeTranslateToken;
+  const targetLang = db.lang === 'en' ? 'en' : 'fr';
+  let changed = false;
+
+  for (const raw of rawFields) {
+    if (!raw || !String(raw).trim()) continue;
+    const lines = String(raw).split('\n');
+    for (const line of lines) {
+      if (runId !== activeTranslateToken) return;
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const srcLang = detectTextLang(trimmed);
+      if (srcLang !== targetLang) {
+        const before = getTrCache()[`${srcLang}->${targetLang}::${trimmed}`];
+        const after = await translateLineViaApi(trimmed, srcLang, targetLang);
+        if (after && after !== before) changed = true;
+      }
+    }
+  }
+
+  if (changed && runId === activeTranslateToken) {
+    renderInvite(wid, token, true);
+  }
+}
+
+function normalizeWhatsAppPhone(rawPhone, defaultCountryCode = '243') {
+  const digits = String(rawPhone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00')) return digits.slice(2);
+  if (digits.startsWith('0') && digits.length >= 9) {
+    return defaultCountryCode + digits.slice(1);
+  }
+  if (digits.length <= 9 && defaultCountryCode) {
+    return defaultCountryCode + digits;
+  }
+  return digits;
+}
+
+function buildGuestInviteUrl(wid, token) {
+  return location.origin + location.pathname + '?wedding=' + encodeURIComponent(wid) + '&invite=' + encodeURIComponent(token);
+}
+
+function buildWhatsAppMessageForGuest(w, g) {
+  const link = buildGuestInviteUrl(w.id, g.token);
+  const datePart = w.date ? ` (${w.date})` : '';
+  return `Bonjour ${g.name}, vous êtes cordialement invité(e) au mariage de ${w.couple}${datePart}. Voici votre invitation personnelle et votre code (${g.token}) : ${link}`;
+}
+
+function renderBatchWhatsAppContent(w) {
+  const queue = (w.guests || []).filter(g => normalizeWhatsAppPhone(g.phone));
+  const sentCount = queue.filter(g => g.whatsappSent).length;
+  const nextGuest = queue.find(g => !g.whatsappSent) || null;
+
+  const rowsHtml = queue.map(g => {
+    const cleanPhone = normalizeWhatsAppPhone(g.phone);
+    const sent = Boolean(g.whatsappSent);
+    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap">
+      <div>
+        <strong>${esc(g.name)}</strong>
+        <span class="pill ${sent ? 'ok' : ''}">${sent ? 'Envoyé' : 'À envoyer'}</span>
+        <div class="small" style="text-align:left">+${esc(cleanPhone)} · ${esc(g.token)}</div>
+      </div>
+      <button class="btn ${sent ? '' : 'gold'} sm" onclick="dispatchSingleBatchWhatsApp('${w.id}', '${g.id}')">
+        ${sent ? 'Renvoyer' : 'Envoyer'}
+      </button>
+    </div>`;
+  }).join('');
+
+  return `
+    <p style="line-height:1.6;margin-top:0">
+      <strong>${sentCount} / ${queue.length}</strong> invitation(s) marquée(s) comme envoyée(s). Chaque clic ouvre WhatsApp sur le bon numéro avec le message prêt : il ne te reste qu'à appuyer sur envoyer dans WhatsApp.
+    </p>
+    <div style="margin-bottom:14px">
+      ${nextGuest
+        ? `<button class="btn primary" onclick="dispatchSingleBatchWhatsApp('${w.id}', '${nextGuest.id}')">▶ Envoyer au suivant (${esc(nextGuest.name)})</button>`
+        : `<span class="pill ok">✓ Tous les numéros de cette liste ont été envoyés</span>`
+      }
+    </div>
+    <div style="max-height:320px;overflow:auto">${rowsHtml}</div>
+  `;
+}
+
+function openBatchWhatsAppModal() {
+  const w = wedding();
+  if (!w) return;
+  const queue = (w.guests || []).filter(g => normalizeWhatsAppPhone(g.phone));
+  if (!queue.length) {
+    showToast('Aucun invité avec un numéro de téléphone enregistré');
+    return;
+  }
+  openModal('Envoi groupé WhatsApp', `<div id="wa-batch-body">${renderBatchWhatsAppContent(w)}</div>`, 'closeModal()', 'Fermer');
+}
+
+async function dispatchSingleBatchWhatsApp(wid, gid) {
+  const w = db.weddings.find(x => x.id === wid) || wedding();
+  const g = (w?.guests || []).find(x => x.id === gid);
+  if (!w || !g) return;
+
+  const phone = normalizeWhatsAppPhone(g.phone);
+  if (!phone) {
+    showToast('Numéro invalide pour ' + g.name);
+    return;
+  }
+
+  await syncDirectTablesToSupabase(w.id, g.token);
+  g.whatsappSent = true;
+  persist(false);
+
+  const container = $('#wa-batch-body');
+  if (container) {
+    container.innerHTML = renderBatchWhatsAppContent(w);
+  }
+
+  const msg = buildWhatsAppMessageForGuest(w, g);
+  const waUrl = `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
+  window.open(waUrl, '_blank');
+}
 
 function getWishSentMap() {
   try {
@@ -694,8 +897,8 @@ function initial() {
           { id: 't3', name: 'Table 03 — Amis', capacity: 10 }
         ],
         guests: [
-          { id: 'g1', name: 'Jean & Marie', phone: '+243', seats: 2, tableId: 't1', status: 'pending', token: 'NUP-2027-0085', arrived: false },
-          { id: 'g2', name: 'Famille Kasongo', phone: '+243', seats: 4, tableId: 't2', status: 'pending', token: 'NUP-2027-0086', arrived: false }
+          { id: 'g1', name: 'Jean & Marie', phone: '+243', seats: 2, tableId: 't1', status: 'pending', token: 'NUP-2027-0085', arrived: false, whatsappSent: false },
+          { id: 'g2', name: 'Famille Kasongo', phone: '+243', seats: 4, tableId: 't2', status: 'pending', token: 'NUP-2027-0086', arrived: false, whatsappSent: false }
         ],
         wishes: []
       }
@@ -729,7 +932,7 @@ try {
   w.websiteNote = w.websiteNote || '';
   w.message = w.message || translations[db.lang || 'fr'].welcomeText;
   w.protocols = Array.isArray(w.protocols) ? w.protocols : [];
-  w.guests = w.guests || [];
+  w.guests = (w.guests || []).map(g => ({ ...g, whatsappSent: Boolean(g.whatsappSent) }));
   w.tables = w.tables || [];
   w.wishes = w.wishes || [];
 });
@@ -2129,6 +2332,7 @@ async function saveWeddingDetails() {
 function guestsPage() {
   const w = wedding();
   if (!w) return go(getDefaultPageForRole());
+  const waReadyCount = (w.guests || []).filter(g => normalizeWhatsAppPhone(g.phone)).length;
   shell('guests', `
     <div class="head-row">
       <div>
@@ -2138,7 +2342,8 @@ function guestsPage() {
       </div>
       <div class="actions">
         ${isProtocolRole() ? `<button class="btn" onclick="pullProtocolUpdates('${w.id}')">↻ Actualiser la liste</button>` : ''}
-        ${!isProtocolRole() ? `<button class="btn gold" onclick="sendWeddingToProtocol('${w.id}')">Envoyer au Protocole</button>` : ''}
+        ${!isProtocolRole() ? `<button class="btn gold" onclick="openBatchWhatsAppModal()">◉ ${t('batchWhatsApp')} (${waReadyCount})</button>` : ''}
+        ${!isProtocolRole() ? `<button class="btn" onclick="sendWeddingToProtocol('${w.id}')">Envoyer au Protocole</button>` : ''}
         ${!isProtocolRole() ? `<button class="btn" onclick="exportGuestsCsv()">⤓ ${t('exportCsv')}</button>` : ''}
         ${canAddOrDeleteGuests() ? `<button class="btn primary" onclick="openGuestModal()">＋ ${t('addGuest')}</button>` : ''}
       </div>
@@ -2158,7 +2363,7 @@ function guestTable(w) {
   return `<div class="table-wrap"><table>
     <thead><tr><th>${t('guestName')}</th><th>${t('seats')}</th><th>${t('table')}</th><th>${t('status')}</th><th>Actions</th></tr></thead>
     <tbody>${w.guests.map(g => `<tr data-name="${esc((g.name + ' ' + (g.token || '')).toLowerCase())}">
-      <td><strong>${esc(g.name)}</strong><div class="small" style="text-align:left">${esc(g.phone || '')} · ${esc(g.token)}</div></td>
+      <td><strong>${esc(g.name)}</strong><div class="small" style="text-align:left">${esc(g.phone || '')} · ${esc(g.token)}${g.whatsappSent ? ' · ✓ WA' : ''}</div></td>
       <td>${g.seats}</td>
       <td>
         <select onchange="assignTable('${g.id}',this.value)" style="padding:7px;border:1px solid var(--line);border-radius:5px">
@@ -2690,7 +2895,8 @@ function saveGuest() {
     tableId: '',
     status: 'pending',
     token: 'NUP-' + new Date().getFullYear() + '-' + n,
-    arrived: false
+    arrived: false,
+    whatsappSent: false
   });
   persist();
   closeModal();
@@ -2789,7 +2995,7 @@ async function guestLink(wid, token) {
   const w = db.weddings.find(x => x.id === wid) || wedding();
   const g = w?.guests.find(x => x.token === token);
   shareMeta = { label: g ? g.name : 'Invité', code: token };
-  const url = location.origin + location.pathname + '?wedding=' + encodeURIComponent(w.id) + '&invite=' + encodeURIComponent(token);
+  const url = buildGuestInviteUrl(w.id, token);
   await syncDirectTablesToSupabase(w.id, token);
   openShare(url);
 }
@@ -2897,7 +3103,8 @@ async function fetchSupabaseInvite(wid, token) {
           tableId: gData.table_id || '',
           status: gData.rsvp_status || 'pending',
           token: gData.qr_token,
-          arrived: Boolean(gData.arrived)
+          arrived: Boolean(gData.arrived),
+          whatsappSent: false
         };
       }
     }
@@ -2935,7 +3142,7 @@ async function fetchSupabaseInvite(wid, token) {
   }
 }
 
-async function renderInvite(wid, token) {
+async function renderInvite(wid, token, isTranslationRedraw = false) {
   try {
     const cleanWid = (wid || '').trim();
     const cleanToken = (token || '').trim();
@@ -2997,7 +3204,8 @@ async function renderInvite(wid, token) {
         tableId: '',
         status: 'pending',
         token: cleanToken.toUpperCase(),
-        arrived: false
+        arrived: false,
+        whatsappSent: false
       };
     }
 
@@ -3008,6 +3216,33 @@ async function renderInvite(wid, token) {
     const coupleParts = (w.couple || '').split('&');
     const partnerA = (coupleParts[0] || w.couple || '').trim();
     const partnerB = (coupleParts[1] || '').trim();
+
+    const defaultFrMsg = translations.fr.welcomeText;
+    const defaultEnMsg = translations.en.welcomeText;
+    const rawMsg = w.message || defaultFrMsg;
+
+    const msgLoc = getLocalizedTextSync(rawMsg, db.lang, defaultFrMsg, defaultEnMsg);
+    const storyLoc = getLocalizedTextSync(w.story || '', db.lang, '', '');
+    const dressLoc = getLocalizedTextSync(dressText || '', db.lang, '', '');
+    const progLoc = getLocalizedTextSync(w.program || '', db.lang, '', '');
+    const noteLoc = getLocalizedTextSync(w.websiteNote || '', db.lang, '', '');
+
+    const displayMessage = msgLoc.text;
+    const displayStory = storyLoc.text;
+    const displayDress = dressLoc.text;
+    const displayProgram = progLoc.text;
+    const displayNote = noteLoc.text;
+
+    const hasPendingTranslations = [msgLoc, storyLoc, dressLoc, progLoc, noteLoc].some(x => x.needsAsync);
+    if (!isTranslationRedraw && hasPendingTranslations) {
+      refreshInviteTranslations(w.id, cleanToken, [
+        rawMsg,
+        w.story || '',
+        dressText || '',
+        w.program || '',
+        w.websiteNote || ''
+      ]);
+    }
 
     const effectiveRsvp = g ? getLockedRsvpStatus(w.id, g.token, g.status) : 'pending';
     const isRsvpLocked = effectiveRsvp === 'confirmed' || effectiveRsvp === 'declined';
@@ -3023,14 +3258,14 @@ async function renderInvite(wid, token) {
       <div class="invite-rule"></div>
 
       <div class="invite-message-frame">
-        <p class="invite-copy">${esc(w.message || t('welcomeText'))}</p>
+        <p class="invite-copy">${esc(displayMessage)}</p>
       </div>
 
       ${w.photo ? `<div class="invite-photo-wrap">
         <img class="invite-photo" src="${esc(w.photo)}" alt="Photo des mariés">
       </div>` : ''}
 
-      ${w.story ? `<div class="invite-text-box"><h3>Notre histoire</h3><p>${esc(w.story)}</p></div>` : ''}
+      ${displayStory ? `<div class="invite-text-box"><h3>${db.lang === 'en' ? 'Our Story' : 'Notre histoire'}</h3><p>${esc(displayStory)}</p></div>` : ''}
 
       <div class="invite-details">
         <div class="detail">
@@ -3045,16 +3280,16 @@ async function renderInvite(wid, token) {
 
       ${renderCountdown(w.date)}
 
-      ${(w.ceremony || w.reception || w.program || dressText || w.websiteNote || mapHref) ? `<div class="invite-text-box">
-        ${w.ceremony ? `<h3>Cérémonie</h3><p>${esc(w.ceremony)}</p>` : ''}
-        ${w.reception ? `<h3>Réception</h3><p>${esc(w.reception)}</p>` : ''}
-        ${dressText ? `<h3>Dress code</h3><p>${esc(dressText)}</p>` : ''}
-        ${w.program ? `<h3>Programme</h3><p>${esc(w.program)}</p>` : ''}
-        ${w.websiteNote ? `<p>${esc(w.websiteNote)}</p>` : ''}
+      ${(w.ceremony || w.reception || displayProgram || displayDress || displayNote || mapHref) ? `<div class="invite-text-box">
+        ${w.ceremony ? `<h3>${db.lang === 'en' ? 'Ceremony' : 'Cérémonie'}</h3><p>${esc(w.ceremony)}</p>` : ''}
+        ${w.reception ? `<h3>${db.lang === 'en' ? 'Reception' : 'Réception'}</h3><p>${esc(w.reception)}</p>` : ''}
+        ${displayDress ? `<h3>${db.lang === 'en' ? 'Dress Code' : 'Dress code'}</h3><p>${esc(displayDress)}</p>` : ''}
+        ${displayProgram ? `<h3>${db.lang === 'en' ? 'Schedule' : 'Programme'}</h3><p>${esc(displayProgram)}</p>` : ''}
+        ${displayNote ? `<p>${esc(displayNote)}</p>` : ''}
         ${mapHref ? `<p><a href="${esc(mapHref)}" target="_blank" rel="noopener">${t('map')}</a></p>` : ''}
       </div>` : ''}
 
-      ${audioSrc ? `<div class="music-player"><div class="small">♫ Notre musique ${w.musicName ? '— ' + esc(w.musicName) : ''}</div><audio controls preload="metadata" src="${esc(audioSrc)}"></audio></div>` : ''}
+      ${audioSrc ? `<div class="music-player"><div class="small">♫ ${db.lang === 'en' ? 'Our Song' : 'Notre musique'} ${w.musicName ? '— ' + esc(w.musicName) : ''}</div><audio controls preload="metadata" src="${esc(audioSrc)}"></audio></div>` : ''}
 
       ${g ? `<div class="guest-box">
         <div class="small">${t('invited')}</div>
@@ -3088,7 +3323,7 @@ async function renderInvite(wid, token) {
       </div>
 
       <div class="invite-rule"></div>
-      <div class="small">NUPTIA · Chaque union mérite une belle invitation.</div>
+      <div class="small">NUPTIA · ${db.lang === 'en' ? 'Every union deserves a beautiful invitation.' : 'Chaque union mérite une belle invitation.'}</div>
       <div style="margin-top:14px">
         <button class="lang" onclick="setLang('${db.lang === 'fr' ? 'en' : 'fr'}');renderInvite('${w.id}','${cleanToken}')">${db.lang === 'fr' ? 'English' : 'Français'}</button>
       </div>
