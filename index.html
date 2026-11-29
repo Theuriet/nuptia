@@ -31,6 +31,7 @@ button:disabled{cursor:not-allowed;opacity:0.55}
 .btn:hover:not(:disabled){border-color:var(--gold)}
 .btn.primary{background:var(--ink);color:white;border-color:var(--ink)}
 .btn.gold{background:var(--gold);color:white;border-color:var(--gold)}
+.btn.sent-check{background:var(--green);color:white;border-color:var(--green)}
 .btn.rsvp-yes{background:var(--green);color:white;border-color:var(--green)}
 .btn.rsvp-no{background:var(--orange);color:white;border-color:var(--orange)}
 .btn.rsvp-picked{box-shadow:0 0 0 3px rgba(41,37,31,0.18);opacity:1!important}
@@ -227,6 +228,18 @@ tr:last-child td{border-bottom:0}
 .invite-text-box p:last-child{margin-bottom:0}
 .invite-text-box a{color:var(--gold);font-weight:700;text-decoration:none}
 
+.wish-sent-banner{
+  margin:0 auto 12px;
+  padding:8px 12px;
+  border-radius:8px;
+  background:#eaf1eb;
+  border:1px solid #b7d1bc;
+  color:var(--green);
+  font-size:12px;
+  font-weight:600;
+  text-align:center;
+}
+
 .invite-details{
   display:flex;
   justify-content:center;
@@ -366,6 +379,7 @@ tr:last-child td{border-bottom:0}
 const $ = s => document.querySelector(s);
 const storeKey = 'nuptia_v3_store';
 const rsvpLockKey = 'nuptia_rsvp_locked_v1';
+const wishSentKey = 'nuptia_wish_sent_v1';
 const cloudCfgKey = 'nuptia_supabase_cfg_v2';
 const MEDIA_BUCKET = 'nuptia-media';
 
@@ -492,6 +506,8 @@ const translations = {
     yourName: 'Votre nom',
     yourWish: 'Votre message de félicitations…',
     sendWish: 'Publier le message',
+    sendWishAgain: '☑ Message envoyé · Envoyer un autre mot',
+    wishAlreadySentBadge: '☑ Message déjà envoyé aux mariés',
     wishSent: 'Merci pour vos félicitations !',
     noWishes: 'Aucun message de félicitations pour le moment.',
     exportCsv: 'Exporter la liste (CSV)'
@@ -581,11 +597,48 @@ const translations = {
     yourName: 'Your name',
     yourWish: 'Your congratulatory message…',
     sendWish: 'Post message',
+    sendWishAgain: '☑ Message sent · Send another note',
+    wishAlreadySentBadge: '☑ Message already sent to the couple',
     wishSent: 'Thank you for your wishes!',
     noWishes: 'No guestbook messages yet.',
     exportCsv: 'Export list (CSV)'
   }
 };
+
+function getWishSentMap() {
+  try {
+    return JSON.parse(localStorage.getItem(wishSentKey) || '{}') || {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function markWishSent(wid, token, author) {
+  try {
+    const map = getWishSentMap();
+    const normAuthor = String(author || '').trim().toLowerCase();
+    if (token) {
+      map[`${wid}::token::${String(token).trim().toUpperCase()}`] = { sent: true, author: String(author || '').trim(), at: Date.now() };
+    }
+    if (normAuthor) {
+      map[`${wid}::author::${normAuthor}`] = { sent: true, author: String(author || '').trim(), at: Date.now() };
+    }
+    localStorage.setItem(wishSentKey, JSON.stringify(map));
+  } catch (e) {}
+}
+
+function getWishSentInfo(wid, token, currentAuthor) {
+  const map = getWishSentMap();
+  const cleanTok = String(token || '').trim().toUpperCase();
+  const cleanAuth = String(currentAuthor || '').trim().toLowerCase();
+  if (cleanTok && map[`${wid}::token::${cleanTok}`]?.sent) {
+    return map[`${wid}::token::${cleanTok}`];
+  }
+  if (cleanAuth && map[`${wid}::author::${cleanAuth}`]?.sent) {
+    return map[`${wid}::author::${cleanAuth}`];
+  }
+  return null;
+}
 
 function getRsvpLocks() {
   try {
@@ -2930,6 +2983,8 @@ async function renderInvite(wid, token) {
 
     const effectiveRsvp = g ? getLockedRsvpStatus(w.id, g.token, g.status) : 'pending';
     const isRsvpLocked = effectiveRsvp === 'confirmed' || effectiveRsvp === 'declined';
+    const wishSentInfo = getWishSentInfo(w.id, cleanToken, g ? g.name : '');
+    const isWishSent = Boolean(wishSentInfo?.sent);
 
     $('#app').innerHTML = `<div class="invite-page"><article class="invite-card">
       <div class="invite-kicker">✧ NUPTIA · ${t('invited')} ✧</div>
@@ -2998,9 +3053,10 @@ async function renderInvite(wid, token) {
 
       <div class="invite-text-box">
         <h3>${t('leaveWish')}</h3>
+        <div id="wish-sent-indicator" class="wish-sent-banner ${isWishSent ? '' : 'hidden'}">${t('wishAlreadySentBadge')}</div>
         <div class="field" style="margin-bottom:8px"><input id="wish-author" value="${g ? esc(g.name) : ''}" placeholder="${t('yourName')}"></div>
         <div class="field" style="margin-bottom:10px"><textarea id="wish-text" style="min-height:70px" placeholder="${t('yourWish')}"></textarea></div>
-        <button class="btn gold sm" onclick="submitWish('${w.id}','${cleanToken}')">${t('sendWish')}</button>
+        <button id="wish-submit-btn" class="btn ${isWishSent ? 'sent-check' : 'gold'} sm" onclick="submitWish('${w.id}','${cleanToken}')">${isWishSent ? t('sendWishAgain') : t('sendWish')}</button>
       </div>
 
       <div class="invite-rule"></div>
@@ -3077,6 +3133,7 @@ async function submitWish(wid, token) {
   const wishItem = { id: 'wish-' + Date.now(), author, text, createdAt: new Date().toISOString() };
   w.wishes = w.wishes || [];
   w.wishes.push(wishItem);
+  markWishSent(wid, token, author);
   persist(true);
   const pubClient = getDirectClient();
   if (pubClient) {
