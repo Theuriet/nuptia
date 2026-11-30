@@ -873,9 +873,9 @@ async function dispatchSingleBatchWhatsApp(wid, gid) {
     return;
   }
 
-  await syncDirectTablesToSupabase(w.id, g.token);
   g.whatsappSent = true;
-  persist(false);
+  persist(true);
+  syncDirectTablesToSupabase(w.id, g.token).catch(() => {});
 
   const container = $('#wa-batch-body');
   if (container) {
@@ -1622,8 +1622,7 @@ async function sendWeddingToAdmin(wid) {
   const w = db.weddings.find(x => x.id === wid) || wedding();
   if (!w) return showToast('Aucun mariage sélectionné');
   db.selected = w.id;
-  persist(false);
-  await syncDirectTablesToSupabase(w.id);
+  persist(true);
   const url = location.origin + location.pathname + '?wedding=' + encodeURIComponent(w.id) + '&role=admin';
   shareMeta = { label: `Accès Administrateur (${w.couple})`, code: '' };
   openModal('Envoyer à l’Administrateur', `
@@ -1637,6 +1636,7 @@ async function sendWeddingToAdmin(wid) {
       <button class="btn gold" onclick="whatsShareAdmin()">◉ Envoyer à l’Administrateur (WhatsApp)</button>
     </div>
   `, 'closeModal()', 'Fermer');
+  syncDirectTablesToSupabase(w.id).catch(() => {});
 }
 
 function whatsShareAdmin() {
@@ -3093,21 +3093,23 @@ function saveTable() {
   render('seating');
 }
 
-async function guestLink(wid, token) {
+function guestLink(wid, token) {
   const w = db.weddings.find(x => x.id === wid) || wedding();
-  const g = w?.guests.find(x => x.token === token);
+  if (!w) return;
+  const g = w.guests.find(x => x.token === token);
   shareMeta = { label: g ? g.name : 'Invité', code: token };
   const url = buildGuestInviteUrl(w.id, token);
-  await syncDirectTablesToSupabase(w.id, token);
   openShare(url);
+  syncDirectTablesToSupabase(w.id, token).catch(() => {});
 }
 
-async function publicLink(wid) {
+function publicLink(wid) {
   const w = db.weddings.find(x => x.id === wid) || wedding();
-  shareMeta = { label: w ? w.couple : 'Invitation', code: '' };
+  if (!w) return;
+  shareMeta = { label: w.couple, code: '' };
   const url = location.origin + location.pathname + '?wedding=' + encodeURIComponent(w.id);
-  await syncDirectTablesToSupabase(w.id);
   openShare(url);
+  syncDirectTablesToSupabase(w.id).catch(() => {});
 }
 
 function openShare(url) {
@@ -3395,8 +3397,6 @@ async function renderInvite(wid, token, isTranslationRedraw = false) {
         ${mapHref ? `<p><a href="${esc(mapHref)}" target="_blank" rel="noopener">${t('map')}</a></p>` : ''}
       </div>` : ''}
 
-      ${renderOrganizerContactsBox(w)}
-
       ${audioSrc ? `<div class="music-player"><div class="small">♫ ${db.lang === 'en' ? 'Our Song' : 'Notre musique'} ${w.musicName ? '— ' + esc(w.musicName) : ''}</div><audio controls preload="metadata" src="${esc(audioSrc)}"></audio></div>` : ''}
 
       ${g ? `<div class="guest-box">
@@ -3429,6 +3429,8 @@ async function renderInvite(wid, token, isTranslationRedraw = false) {
         <div class="field" style="margin-bottom:10px"><textarea id="wish-text" style="min-height:70px" placeholder="${t('yourWish')}"></textarea></div>
         <button id="wish-submit-btn" class="btn ${isWishSent ? 'sent-check' : 'gold'} sm" onclick="submitWish('${w.id}','${cleanToken}')">${isWishSent ? t('sendWishAgain') : t('sendWish')}</button>
       </div>
+
+      ${renderOrganizerContactsBox(w)}
 
       <div class="invite-rule"></div>
       <div class="small">NUPTIA · ${db.lang === 'en' ? 'Every union deserves a beautiful invitation.' : 'Chaque union mérite une belle invitation.'}</div>
